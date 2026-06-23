@@ -1,0 +1,19 @@
+{
+  "operators": [
+    {
+      "kind": "source",
+      "name": "s3",
+      "config": {
+        "bucket": "example-bucket",
+        "prefix": "input/"
+      }
+    },
+    {
+      "kind": "format",
+      "name": "csv",
+      "config": {
+        "delimiter": ","
+      }
+    }
+  ]
+}

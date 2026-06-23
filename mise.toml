@@ -1,0 +1,39 @@
+[tools]
+go = "1.26.4"
+task = "latest"
+
+[tasks.test]
+description = "Run unit tests"
+run = "task test"
+
+[tasks.race]
+description = "Run unit tests with the race detector"
+run = "task race"
+
+[tasks.coverage]
+description = "Run tests with coverage"
+run = "task coverage"
+
+[tasks.vet]
+description = "Run go vet"
+run = "task vet"
+
+[tasks.schema]
+description = "Generate the pipeline JSON Schema"
+run = "task schema"
+
+[tasks.plugins]
+description = "Generate the built-in plugin descriptor index"
+run = "task plugins"
+
+[tasks.generate]
+description = "Generate plugin index and pipeline schema"
+run = "task generate"
+
+[tasks.run]
+description = "Run the example pipeline"
+run = "task run"
+
+[tasks.check]
+description = "Run formatting, generation, tests, race, coverage, vet, and the example pipeline"
+run = "task check"

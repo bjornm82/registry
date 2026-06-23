@@ -1,0 +1,153 @@
+{
+  "$defs": {
+    "internal.plugins.csv.Config": {
+      "additionalProperties": false,
+      "properties": {
+        "delimiter": {
+          "description": "Separates fields in the CSV stream.",
+          "maxLength": 1,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "internal.plugins.local.Config": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "description": "The file path to read.",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "internal.plugins.s3.Config": {
+      "additionalProperties": false,
+      "properties": {
+        "bucket": {
+          "description": "The S3 bucket to read from.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "prefix": {
+          "description": "Limits reads to keys under this prefix.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "bucket"
+      ],
+      "type": "object"
+    },
+    "internal.runtime.OperatorConfig": {
+      "description": "OperatorConfig selects a plugin and provides its configuration.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "format/csv operator configuration.",
+          "properties": {
+            "config": {
+              "$ref": "#/$defs/internal.plugins.csv.Config",
+              "description": "Config contains plugin-specific settings."
+            },
+            "kind": {
+              "const": "format",
+              "description": "Kind is the role provided by the selected plugin.",
+              "type": "string"
+            },
+            "name": {
+              "const": "csv",
+              "description": "Name is the registered plugin name.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "config"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "source/local operator configuration.",
+          "properties": {
+            "config": {
+              "$ref": "#/$defs/internal.plugins.local.Config",
+              "description": "Config contains plugin-specific settings."
+            },
+            "kind": {
+              "const": "source",
+              "description": "Kind is the role provided by the selected plugin.",
+              "type": "string"
+            },
+            "name": {
+              "const": "local",
+              "description": "Name is the registered plugin name.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "config"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "source/s3 operator configuration.",
+          "properties": {
+            "config": {
+              "$ref": "#/$defs/internal.plugins.s3.Config",
+              "description": "Config contains plugin-specific settings."
+            },
+            "kind": {
+              "const": "source",
+              "description": "Kind is the role provided by the selected plugin.",
+              "type": "string"
+            },
+            "name": {
+              "const": "s3",
+              "description": "Name is the registered plugin name.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "config"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "internal.runtime.Pipeline": {
+      "additionalProperties": false,
+      "description": "Pipeline defines an ordered set of operators used by a runtime workflow.",
+      "properties": {
+        "operators": {
+          "description": "Contains the source, format, sink, and other operators in the pipeline.",
+          "items": {
+            "$ref": "#/$defs/internal.runtime.OperatorConfig"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "operators"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/bjornm82/registry/schemas/pipeline.schema.json",
+  "$ref": "#/$defs/internal.runtime.Pipeline",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Registry Pipeline"
+}

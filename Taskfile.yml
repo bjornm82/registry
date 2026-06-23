@@ -1,0 +1,66 @@
+version: "3"
+
+tasks:
+  default:
+    desc: Run the full check
+    cmds:
+      - task: check
+
+  fmt:
+    desc: Format Go files
+    cmds:
+      - gofmt -w $(find . -name '*.go' -not -path './.git/*')
+
+  test:
+    desc: Run unit tests
+    cmds:
+      - go test ./...
+
+  race:
+    desc: Run unit tests with the race detector
+    cmds:
+      - go test -race ./...
+
+  coverage:
+    desc: Run tests with coverage
+    cmds:
+      - go test -coverprofile=coverage.out ./...
+      - go tool cover -func=coverage.out
+
+  vet:
+    desc: Run go vet
+    cmds:
+      - go vet ./...
+
+  schema:
+    desc: Generate the pipeline JSON Schema
+    cmds:
+      - go run ./cmd/schema-gen
+
+  plugins:
+    desc: Generate the built-in plugin descriptor index
+    cmds:
+      - go generate ./internal/plugins
+
+  generate:
+    desc: Generate plugin index and pipeline schema
+    cmds:
+      - task: plugins
+      - task: schema
+
+  run:
+    desc: Run the example application
+    cmds:
+      - go run . pipeline.json
+
+  check:
+    desc: Run formatting, generation, tests, race, coverage, vet, and the example pipeline
+    cmds:
+      - task: plugins
+      - task: fmt
+      - task: schema
+      - task: test
+      - task: race
+      - task: coverage
+      - task: vet
+      - task: run

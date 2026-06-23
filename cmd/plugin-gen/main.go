@@ -1,0 +1,265 @@
+// Package main generates the built-in plugin descriptor index.
+package main
+
+import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+const (
+	modulePath = "github.com/bjornm82/registry"
+	output     = "internal/plugins/descriptors_gen.go"
+	pluginsDir = "internal/plugins"
+)
+
+type pluginPackage struct {
+	ImportPath string
+	Name       string
+	Kind       string
+}
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	plugins, err := discoverPlugins()
+	if err != nil {
+		return err
+	}
+
+	source := generateSource(plugins)
+	if err := os.WriteFile(output, []byte(source), 0o600); err != nil {
+		return fmt.Errorf("write %s: %w", output, err)
+	}
+
+	return nil
+}
+
+func discoverPlugins() ([]pluginPackage, error) {
+	var plugins []pluginPackage
+
+	err := filepath.WalkDir(pluginsDir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !entry.IsDir() || path == pluginsDir {
+			return nil
+		}
+
+		plugin, ok, err := parsePluginPackage(path)
+		if err != nil {
+			return err
+		}
+		if ok {
+			plugins = append(plugins, plugin)
+		}
+
+		return filepath.SkipDir
+	})
+	if err != nil {
+		return nil, fmt.Errorf("discover plugin packages: %w", err)
+	}
+
+	sort.Slice(plugins, func(i, j int) bool {
+		if plugins[i].Kind != plugins[j].Kind {
+			return plugins[i].Kind < plugins[j].Kind
+		}
+		return plugins[i].Name < plugins[j].Name
+	})
+
+	return plugins, nil
+}
+
+func parsePluginPackage(dir string) (pluginPackage, bool, error) {
+	files, err := parsePackageFiles(dir)
+	if err != nil {
+		return pluginPackage{}, false, err
+	}
+
+	name, kind, ok, err := parseDescriptor(files)
+	if err != nil {
+		return pluginPackage{}, false, fmt.Errorf("parse descriptor in %s: %w", dir, err)
+	}
+	if !ok {
+		return pluginPackage{}, false, nil
+	}
+
+	return pluginPackage{
+		ImportPath: modulePath + "/" + filepath.ToSlash(dir),
+		Name:       name,
+		Kind:       kind,
+	}, true, nil
+}
+
+func parsePackageFiles(dir string) ([]*ast.File, error) {
+	fset := token.NewFileSet()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", dir, err)
+	}
+
+	var files []*ast.File
+	var packageName string
+
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
+			continue
+		}
+
+		path := filepath.Join(dir, entry.Name())
+		file, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			return nil, fmt.Errorf("parse %s: %w", path, err)
+		}
+
+		if packageName == "" {
+			packageName = file.Name.Name
+		} else if file.Name.Name != packageName {
+			return nil, fmt.Errorf("%s contains multiple packages", dir)
+		}
+
+		files = append(files, file)
+	}
+
+	return files, nil
+}
+
+func parseDescriptor(files []*ast.File) (string, string, bool, error) {
+	for _, file := range files {
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Recv != nil || fn.Name.Name != "Descriptor" || fn.Body == nil {
+				continue
+			}
+
+			name, kind, err := descriptorFromFunc(fn)
+			return name, kind, true, err
+		}
+	}
+
+	return "", "", false, nil
+}
+
+func descriptorFromFunc(fn *ast.FuncDecl) (string, string, error) {
+	for _, stmt := range fn.Body.List {
+		ret, ok := stmt.(*ast.ReturnStmt)
+		if !ok {
+			continue
+		}
+
+		for _, result := range ret.Results {
+			lit, ok := result.(*ast.CompositeLit)
+			if !ok {
+				continue
+			}
+
+			return descriptorFromLiteral(lit)
+		}
+	}
+
+	return "", "", fmt.Errorf("missing descriptor return")
+}
+
+func descriptorFromLiteral(lit *ast.CompositeLit) (string, string, error) {
+	var name string
+	var kind string
+
+	for _, elt := range lit.Elts {
+		kv, ok := elt.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+
+		key, ok := kv.Key.(*ast.Ident)
+		if !ok {
+			continue
+		}
+
+		switch key.Name {
+		case "Name":
+			value, ok := stringLiteral(kv.Value)
+			if !ok {
+				return "", "", fmt.Errorf("name must be a string literal")
+			}
+			name = value
+		case "Kind":
+			value, ok := pluginKind(kv.Value)
+			if !ok {
+				return "", "", fmt.Errorf("kind must be a plugin.Kind selector")
+			}
+			kind = value
+		}
+	}
+
+	if name == "" {
+		return "", "", fmt.Errorf("missing Name")
+	}
+	if kind == "" {
+		return "", "", fmt.Errorf("missing Kind")
+	}
+
+	return name, kind, nil
+}
+
+func stringLiteral(expr ast.Expr) (string, bool) {
+	lit, ok := expr.(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING {
+		return "", false
+	}
+
+	value, err := strconv.Unquote(lit.Value)
+	return value, err == nil
+}
+
+func pluginKind(expr ast.Expr) (string, bool) {
+	selector, ok := expr.(*ast.SelectorExpr)
+	if !ok {
+		return "", false
+	}
+
+	switch selector.Sel.Name {
+	case "KindSource":
+		return "source", true
+	case "KindSink":
+		return "sink", true
+	case "KindFormat":
+		return "format", true
+	default:
+		return "", false
+	}
+}
+
+func generateSource(plugins []pluginPackage) string {
+	var builder strings.Builder
+
+	builder.WriteString("// Package plugins generated by go run ./cmd/plugin-gen; DO NOT EDIT.\n")
+	builder.WriteString("package plugins\n\n")
+	builder.WriteString("import (\n")
+	builder.WriteString("\t\"github.com/bjornm82/registry/internal/plugin\"\n")
+	for i, plugin := range plugins {
+		fmt.Fprintf(&builder, "\tplugin%d %q\n", i, plugin.ImportPath)
+	}
+	builder.WriteString(")\n\n")
+	builder.WriteString("// Descriptors returns descriptors for all generated built-in plugins.\n")
+	builder.WriteString("func Descriptors() []plugin.Descriptor {\n")
+	builder.WriteString("\treturn []plugin.Descriptor{\n")
+	for i := range plugins {
+		fmt.Fprintf(&builder, "\t\tplugin%d.Descriptor(),\n", i)
+	}
+	builder.WriteString("\t}\n")
+	builder.WriteString("}\n")
+
+	return builder.String()
+}
